@@ -166,3 +166,71 @@ header.topbar .who b { color: var(--text); }
   background: #212529; color: #fff; padding: 10px 18px; border-radius: 999px;
   font-size: 13px; z-index: 100;
 }
+
+/* ---- 전체 시간표: 달력형 그리드 ---- */
+.calendar-wrapper {
+  overflow-x: auto;
+  margin: 0 -16px;
+  padding: 0 16px 8px;
+}
+.calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(130px, 1fr));
+  gap: 8px;
+  min-width: 900px;
+}
+.cal-col-header {
+  text-align: center;
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--primary);
+  background: var(--card);
+  border-radius: 10px;
+  padding: 8px 0;
+  margin-bottom: 6px;
+  position: sticky;
+  top: 0;
+}
+.cal-empty {
+  text-align: center;
+  color: #ced4da;
+  font-size: 12px;
+  padding: 16px 0;
+}
+.cal-card {
+  background: var(--card);
+  border-radius: 10px;
+  padding: 10px 10px;
+  margin-bottom: 8px;
+  box-shadow: 0 1px 4px rgba(0,0,0,0.05);
+  cursor: pointer;
+  transition: transform 0.08s ease;
+}
+.cal-card:active { transform: scale(0.97); }
+.cal-name { font-weight: 700; font-size: 13px; margin-bottom: 2px; }
+.cal-time { font-size: 12px; color: var(--text); font-weight: 600; }
+.cal-start { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+.cal-line { font-size: 11px; color: var(--text); margin-top: 3px; }
+.cal-resp-name { font-weight: 700; color: var(--primary); }
+.cal-resp-name.empty { color: #adb5bd; font-weight: 400; }
+
+/* ---- 수업 상세/신청 모달 ---- */
+.modal-overlay {
+  position: fixed; inset: 0; background: rgba(0,0,0,0.45);
+  display: flex; align-items: center; justify-content: center;
+  z-index: 200; padding: 16px;
+}
+.modal-box {
+  background: var(--bg);
+  border-radius: 16px;
+  padding: 16px;
+  max-width: 420px;
+  width: 100%;
+  max-height: 85vh;
+  overflow-y: auto;
+}
+.modal-topbar {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 10px;
+}
+.modal-place { font-weight: 700; font-size: 15px; }

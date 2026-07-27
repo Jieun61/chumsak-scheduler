@@ -49,6 +49,11 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
+
+  <!-- 수업 클릭 시 뜨는 상세/신청 모달 -->
+  <div id="classModalOverlay" class="modal-overlay hidden" onclick="if(event.target===this) closeClassModal()">
+    <div class="modal-box" id="classModalBox"></div>
+  </div>
 </div>
 
 <script src="app.js"></script>

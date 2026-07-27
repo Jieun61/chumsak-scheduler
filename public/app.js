@@ -184,31 +184,86 @@ function escapeHTML(str) {
   return String(str).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-// ---------- 전체 시간표 ----------
+// ---------- 전체 시간표 (달력형) ----------
+let allClassesCache = [];
+
+// 달력 칸 하나에 들어가는 요약 정보 (수업명/시간/개강일/학생수/첨삭진수/책임선생님만)
+function calendarCardHTML(cls) {
+  const responsible = cls.teachers.find((t) => t.isResponsible && t.status === 'approved');
+  const respHTML = responsible
+    ? `<span class="cal-resp-name">${escapeHTML(responsible.name)}T</span>`
+    : `<span class="cal-resp-name empty">책임 미정</span>`;
+  const badgeClass = cls.isShort ? 'short' : 'ok';
+
+  return `
+    <div class="cal-card" onclick="openClassModal(${cls.id})">
+      <div class="cal-name">${escapeHTML(cls.className)}</div>
+      <div class="cal-time">${cls.timeStart}-${cls.timeEnd}</div>
+      <div class="cal-start">${escapeHTML(cls.startInfo || '')}</div>
+      <div class="cal-line">학생 ${cls.studentCount}명</div>
+      <div class="cal-line"><span class="badge ${badgeClass}" style="padding:1px 7px;font-size:11px;">첨삭 ${cls.approvedCount}/${cls.minNeeded}명</span></div>
+      <div class="cal-line">${respHTML}</div>
+    </div>
+  `;
+}
+
+function buildCalendarGrid(classes) {
+  const groups = groupByWeekday(classes);
+  let html = '<div class="calendar-wrapper"><div class="calendar-grid">';
+  WEEKDAYS.forEach((d) => {
+    html += `<div class="cal-col"><div class="cal-col-header">${d}요일</div>`;
+    if (groups[d].length) {
+      groups[d].forEach((c) => (html += calendarCardHTML(c)));
+    } else {
+      html += `<div class="cal-empty">수업 없음</div>`;
+    }
+    html += `</div>`;
+  });
+  html += '</div></div>';
+  return html;
+}
+
 async function renderAllClasses() {
   const panel = document.getElementById('panel-all');
   panel.innerHTML = '<p class="empty-msg">불러오는 중...</p>';
   try {
-    const classes = await api('/api/classes');
-    const groups = groupByWeekday(classes);
-    let html = '';
-    WEEKDAYS.forEach((d) => {
-      if (!groups[d].length) return;
-      html += `<div class="day-group"><div class="day-title">${d}요일</div>`;
-      groups[d].forEach((c) => (html += classCardHTML(c, { showActions: true })));
-      html += `</div>`;
-    });
-    panel.innerHTML = html || '<p class="empty-msg">등록된 수업이 없어요.</p>';
+    allClassesCache = await api('/api/classes');
+    panel.innerHTML = allClassesCache.length
+      ? buildCalendarGrid(allClassesCache)
+      : '<p class="empty-msg">등록된 수업이 없어요.</p>';
   } catch (e) {
     panel.innerHTML = `<p class="empty-msg">${escapeHTML(e.message)}</p>`;
   }
+}
+
+// ---------- 수업 클릭 시 뜨는 상세/신청 모달 ----------
+function openClassModal(id) {
+  const cls = allClassesCache.find((c) => c.id === id);
+  if (!cls) return;
+  document.getElementById('classModalBox').innerHTML = classDetailHTML(cls);
+  document.getElementById('classModalOverlay').classList.remove('hidden');
+}
+
+function closeClassModal() {
+  document.getElementById('classModalOverlay').classList.add('hidden');
+}
+
+function classDetailHTML(cls) {
+  return `
+    <div class="modal-topbar">
+      <div class="modal-place">${escapeHTML(cls.location)} ${escapeHTML(cls.room || '')}</div>
+      <button class="btn-secondary btn-small" onclick="closeClassModal()">닫기</button>
+    </div>
+    ${classCardHTML(cls, { showActions: true })}
+  `;
 }
 
 async function requestClass(id) {
   try {
     await api(`/api/classes/${id}/request`, 'POST');
     showToast('신청했어요! 관리자 승인을 기다려주세요.');
-    renderAllClasses();
+    await renderAllClasses();
+    if (!document.getElementById('classModalOverlay').classList.contains('hidden')) openClassModal(id);
   } catch (e) {
     showToast(e.message);
   }
@@ -218,7 +273,8 @@ async function cancelRequest(id) {
   try {
     await api(`/api/classes/${id}/request`, 'DELETE');
     showToast('신청을 취소했어요.');
-    renderAllClasses();
+    await renderAllClasses();
+    if (!document.getElementById('classModalOverlay').classList.contains('hidden')) openClassModal(id);
   } catch (e) {
     showToast(e.message);
   }
@@ -305,6 +361,19 @@ async function renderManage() {
     const [classes, teachers] = await Promise.all([api('/api/classes'), api('/api/admin/teachers')]);
     allTeachersCache = teachers;
 
+    const importHTML = `
+      <div class="form-card">
+        <h3>기존(사진) 시간표 배정 반영</h3>
+        <p style="color:var(--muted);font-size:13px;margin:0 0 10px;">
+          각 수업 카드 아래 "기존 배정 참고" 텍스트를 실제 선생님 계정과 배정으로 한 번에 바꿔줘요.
+          이미 있는 이름은 기존 계정을 그대로 쓰고, 처음 나오는 이름은 임시 비밀번호로 새 계정을 만들어요.
+          결과로 나온 임시 비밀번호를 해당 선생님께 카톡으로 전달해주시면, 그걸로 로그인 후 원하는 번호로 바꾸시면 돼요.
+        </p>
+        <button class="btn-primary" onclick="importExistingAll()">기존 배정 전체 반영하기</button>
+      </div>
+      <div id="importResultBox"></div>
+    `;
+
     const formHTML = `
       <div class="form-card">
         <h3>새 수업 추가</h3>
@@ -357,9 +426,68 @@ async function renderManage() {
       listHTML += `</div>`;
     });
 
-    panel.innerHTML = formHTML + listHTML;
+    const teacherListHTML = `
+      <div class="form-card">
+        <h3>선생님 목록 (${teachers.length}명)</h3>
+        <div class="teacher-list">
+          ${teachers
+            .map(
+              (t) =>
+                `<span class="teacher-chip ${t.pinIsTemporary ? 'pending' : ''}">
+                  ${escapeHTML(t.name)}
+                  ${t.role === 'admin' ? ' · 관리자' : ''}
+                  ${t.pinIsTemporary ? ` · 임시 비번 ${t.pin} (아직 로그인 전)` : ' · 가입완료'}
+                </span>`
+            )
+            .join('')}
+        </div>
+      </div>
+    `;
+
+    panel.innerHTML = importHTML + teacherListHTML + formHTML + listHTML;
   } catch (e) {
     panel.innerHTML = `<p class="empty-msg">${escapeHTML(e.message)}</p>`;
+  }
+}
+
+async function importExistingAll() {
+  const box = document.getElementById('importResultBox');
+  box.innerHTML = '<p class="empty-msg">반영 중...</p>';
+  try {
+    const results = await api('/api/admin/import-existing-all', 'POST');
+    const newAccounts = [];
+    results.forEach((r) => {
+      r.teachers.forEach((t) => {
+        if (t.isNewAccount || t.pin) newAccounts.push(t);
+      });
+    });
+
+    let resultHTML;
+    if (!newAccounts.length) {
+      resultHTML = '<p class="empty-msg">반영할 새 계정이 없어요. 이미 다 반영되어 있어요.</p>';
+    } else {
+      // 이름 기준 중복 제거해서 보여주기
+      const uniqueMap = {};
+      newAccounts.forEach((t) => (uniqueMap[t.name] = t));
+      const rows = Object.values(uniqueMap)
+        .map((t) => `<div style="padding:6px 0;border-bottom:1px solid var(--border);">${escapeHTML(t.name)} — 임시 비밀번호 <b>${t.pin}</b></div>`)
+        .join('');
+      resultHTML = `
+        <div class="form-card">
+          <h3>새로 만들어진(또는 아직 미로그인) 계정 목록</h3>
+          <p style="color:var(--muted);font-size:13px;">이 임시 비밀번호를 각 선생님께 카톡으로 전달해주세요. 로그인 후 "내 정보"에서 원하는 번호로 바꾸실 수 있어요.</p>
+          ${rows}
+        </div>
+      `;
+    }
+
+    showToast('기존 배정을 반영했어요.');
+    // renderManage()가 화면 전체를 다시 그리므로, 그 후에 결과 박스를 다시 채워줌
+    await renderManage();
+    const freshBox = document.getElementById('importResultBox');
+    if (freshBox) freshBox.innerHTML = resultHTML;
+  } catch (e) {
+    box.innerHTML = `<p class="empty-msg">${escapeHTML(e.message)}</p>`;
   }
 }
 

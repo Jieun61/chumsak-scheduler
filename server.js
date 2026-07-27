@@ -203,8 +203,108 @@ app.post('/api/admin/requests/:id/reject', auth, adminOnly, (req, res) => {
 });
 
 // 전체 선생님 목록 (관리자가 수동 배정할 때 선택하기 위함)
+// pin, pinIsTemporary도 함께 내려줘서 "아직 로그인 안 한 선생님"을 관리자가 확인할 수 있게 함
 app.get('/api/admin/teachers', auth, adminOnly, (req, res) => {
-  res.json(db.data.teachers.map(pub));
+  res.json(
+    db.data.teachers.map((t) => ({
+      id: t.id,
+      name: t.name,
+      role: t.role,
+      pin: t.pin,
+      pinIsTemporary: !!t.pinIsTemporary,
+    }))
+  );
+});
+
+// ---------- 기존(사진) 시간표에 적혀있던 배정을 실제 계정/배정으로 변환 ----------
+// existingNote 예: "김지원T, 김지희, 이지은" 또는 "안중석/박평호T, 이지환"
+// -> 이름이 T로 끝나면 책임(T) 선생님, "/"는 대체 인원 표시로 보고 각각 분리
+
+function genUniquePin() {
+  let pin;
+  do {
+    pin = String(Math.floor(1000 + Math.random() * 9000));
+  } while (db.data.teachers.some((t) => t.pin === pin));
+  return pin;
+}
+
+function parseExistingNote(note) {
+  if (!note) return [];
+  return note
+    .split(',')
+    .flatMap((seg) => {
+      seg = seg.trim();
+      if (!seg) return [];
+      const parts = seg.includes('/') ? seg.split('/') : [seg];
+      return parts.map((p) => {
+        p = p.trim();
+        const isResponsible = /T$/.test(p);
+        const name = p.replace(/T$/, '').trim();
+        return { name, isResponsible };
+      });
+    })
+    .filter((x) => x.name);
+}
+
+// 한 수업의 existingNote를 실제 계정+배정으로 반영. 이미 있는 이름이면 계정을 재사용.
+function importForClass(cls) {
+  const parsed = parseExistingNote(cls.existingNote);
+  const result = [];
+  for (const { name, isResponsible } of parsed) {
+    let teacher = db.data.teachers.find((t) => t.name === name);
+    let isNewAccount = false;
+    let showPin = null;
+
+    if (!teacher) {
+      const pin = genUniquePin();
+      teacher = {
+        id: db.nextId('teachers'),
+        name,
+        pin,
+        role: 'teacher',
+        pinIsTemporary: true, // 선생님이 아직 직접 정한 비밀번호가 아니라는 표시
+        createdAt: new Date().toISOString(),
+      };
+      db.data.teachers.push(teacher);
+      isNewAccount = true;
+      showPin = pin;
+    } else if (teacher.pinIsTemporary) {
+      showPin = teacher.pin; // 아직 임시 비밀번호 상태면 다시 보여줌 (관리자가 전달할 수 있게)
+    }
+
+    let ct = db.data.classTeachers.find((c) => c.classId === cls.id && c.teacherId === teacher.id);
+    if (!ct) {
+      db.data.classTeachers.push({
+        id: db.nextId('classTeachers'),
+        classId: cls.id,
+        teacherId: teacher.id,
+        isResponsible,
+        status: 'approved',
+        requestedAt: new Date().toISOString(),
+      });
+    } else if (isResponsible && !ct.isResponsible) {
+      ct.isResponsible = true;
+    }
+
+    result.push({ name: teacher.name, isNewAccount, pin: showPin, isResponsible });
+  }
+  return result;
+}
+
+// 수업 하나만 반영
+app.post('/api/admin/classes/:id/import-existing', auth, adminOnly, (req, res) => {
+  const cls = db.data.classes.find((c) => c.id === Number(req.params.id));
+  if (!cls) return res.status(404).json({ error: '수업을 찾을 수 없어요.' });
+  const result = importForClass(cls);
+  db.save();
+  res.json({ classId: cls.id, teachers: result });
+});
+
+// 전체 수업 한 번에 반영
+app.post('/api/admin/import-existing-all', auth, adminOnly, (req, res) => {
+  const results = db.data.classes.map((cls) => ({ classId: cls.id, teachers: importForClass(cls) }));
+  db.save();
+  res.json(results);
 });
 
 function buildClassFromBody(body, existing = {}) {
