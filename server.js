@@ -114,14 +114,12 @@ function classWithTeachers(cls) {
     assignmentId: a.id,
   }));
   const approvedCount = teachers.filter((t) => t.status === 'approved').length;
-  // 첨삭진 한 명당 7~10명 규칙 → 최소 몇 명이 필요한지 자동 계산
-  const minNeeded = Math.ceil(cls.studentCount / 10);
+  // 최소 필요 인원 계산은 하지 않음 (반이나 시기마다 기준이 달라서 관리 항목에서 제외함)
+  // 대신 "현재 몇 명이 배정되어 있는지"만 보여줌
   return {
     ...cls,
     teachers,
     approvedCount,
-    minNeeded,
-    isShort: approvedCount < minNeeded,
   };
 }
 
@@ -300,11 +298,21 @@ app.post('/api/admin/classes/:id/import-existing', auth, adminOnly, (req, res) =
   res.json({ classId: cls.id, teachers: result });
 });
 
-// 전체 수업 한 번에 반영
+// 전체 수업 한 번에 반영 (수업 목록/학생수는 그대로 두고, 배정만 다시 채워 넣음)
 app.post('/api/admin/import-existing-all', auth, adminOnly, (req, res) => {
   const results = db.data.classes.map((cls) => ({ classId: cls.id, teachers: importForClass(cls) }));
   db.save();
   res.json(results);
+});
+
+// 새 학기/새 두 달치 시간표 파일이 나왔을 때 쓰는 기능.
+// 수업 목록(요일/시간/장소/학생수 등)을 코드에 있는 최신 데이터(SEED_CLASSES)로 통째로 교체하고,
+// 그 안에 적힌 이름들로 배정까지 자동으로 다시 채워줌. 선생님 로그인 계정은 그대로 유지됨.
+app.post('/api/admin/reload-schedule', auth, adminOnly, (req, res) => {
+  db.resetClassesToSeed();
+  const results = db.data.classes.map((cls) => ({ classId: cls.id, teachers: importForClass(cls) }));
+  db.save();
+  res.json({ classCount: db.data.classes.length, results });
 });
 
 function buildClassFromBody(body, existing = {}) {

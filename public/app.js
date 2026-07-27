@@ -120,11 +120,6 @@ function switchTab(tab) {
 
 // ---------- 공통: 수업 카드 하나 그리기 ----------
 function classCardHTML(cls, { showActions }) {
-  const badgeClass = cls.isShort ? 'short' : 'ok';
-  const badgeText = cls.isShort
-    ? `첨삭진 부족 (최소 ${cls.minNeeded}명 필요 / 현재 ${cls.approvedCount}명)`
-    : `충원됨 (최소 ${cls.minNeeded}명 / 현재 ${cls.approvedCount}명)`;
-
   const teacherChips = cls.teachers.length
     ? cls.teachers
         .map((t) => {
@@ -157,13 +152,12 @@ function classCardHTML(cls, { showActions }) {
           <div class="time">${cls.timeStart} - ${cls.timeEnd}</div>
           <div class="place">${escapeHTML(cls.location)} ${escapeHTML(cls.room || '')}</div>
         </div>
-        <span class="badge ${badgeClass}">${badgeText}</span>
+        <span class="badge ok">첨삭진 배정 ${cls.approvedCount}명</span>
       </div>
       <div class="name-count">${escapeHTML(cls.className)} · 학생 ${cls.studentCount}명</div>
       <div class="start-info">${escapeHTML(cls.startInfo || '')}</div>
       ${cls.notes ? `<div class="notes">⚠ ${escapeHTML(cls.notes)}</div>` : ''}
       <div class="teacher-list">${teacherChips}</div>
-      ${cls.existingNote ? `<div class="existing-note">기존 배정 참고: ${escapeHTML(cls.existingNote)}</div>` : ''}
       <div class="class-actions">${actionsHTML}</div>
     </div>
   `;
@@ -193,7 +187,6 @@ function calendarCardHTML(cls) {
   const respHTML = responsible
     ? `<span class="cal-resp-name">${escapeHTML(responsible.name)}T</span>`
     : `<span class="cal-resp-name empty">책임 미정</span>`;
-  const badgeClass = cls.isShort ? 'short' : 'ok';
 
   return `
     <div class="cal-card" onclick="openClassModal(${cls.id})">
@@ -201,7 +194,7 @@ function calendarCardHTML(cls) {
       <div class="cal-time">${cls.timeStart}-${cls.timeEnd}</div>
       <div class="cal-start">${escapeHTML(cls.startInfo || '')}</div>
       <div class="cal-line">학생 ${cls.studentCount}명</div>
-      <div class="cal-line"><span class="badge ${badgeClass}" style="padding:1px 7px;font-size:11px;">첨삭 ${cls.approvedCount}/${cls.minNeeded}명</span></div>
+      <div class="cal-line"><span class="badge ok" style="padding:1px 7px;font-size:11px;">첨삭진 ${cls.approvedCount}명</span></div>
       <div class="cal-line">${respHTML}</div>
     </div>
   `;
@@ -363,13 +356,13 @@ async function renderManage() {
 
     const importHTML = `
       <div class="form-card">
-        <h3>기존(사진) 시간표 배정 반영</h3>
+        <h3>최신 시간표로 업데이트</h3>
         <p style="color:var(--muted);font-size:13px;margin:0 0 10px;">
-          각 수업 카드 아래 "기존 배정 참고" 텍스트를 실제 선생님 계정과 배정으로 한 번에 바꿔줘요.
-          이미 있는 이름은 기존 계정을 그대로 쓰고, 처음 나오는 이름은 임시 비밀번호로 새 계정을 만들어요.
-          결과로 나온 임시 비밀번호를 해당 선생님께 카톡으로 전달해주시면, 그걸로 로그인 후 원하는 번호로 바꾸시면 돼요.
+          새 두 달치 시간표 파일이 나오면, 이 버튼을 눌러서 수업 목록(장소/시간/학생수)과 첨삭진 배정을 한 번에 최신 내용으로 바꿀 수 있어요.
+          이미 있는 선생님 이름은 기존 계정을 그대로 쓰고, 처음 나오는 이름은 임시 비밀번호로 새 계정을 만들어요.
+          <b>선생님들의 로그인 계정과 비밀번호는 그대로 유지돼요.</b> (계정 자체가 사라지진 않아요)
         </p>
-        <button class="btn-primary" onclick="importExistingAll()">기존 배정 전체 반영하기</button>
+        <button class="btn-primary" onclick="reloadSchedule()">최신 시간표로 업데이트</button>
       </div>
       <div id="importResultBox"></div>
     `;
@@ -450,11 +443,14 @@ async function renderManage() {
   }
 }
 
-async function importExistingAll() {
+async function reloadSchedule() {
+  const ok = confirm('현재 등록된 모든 수업이 코드에 저장된 최신 시간표로 교체돼요. (선생님 로그인 계정은 유지됩니다) 계속할까요?');
+  if (!ok) return;
   const box = document.getElementById('importResultBox');
-  box.innerHTML = '<p class="empty-msg">반영 중...</p>';
+  box.innerHTML = '<p class="empty-msg">업데이트 중...</p>';
   try {
-    const results = await api('/api/admin/import-existing-all', 'POST');
+    const data = await api('/api/admin/reload-schedule', 'POST');
+    const results = data.results;
     const newAccounts = [];
     results.forEach((r) => {
       r.teachers.forEach((t) => {
@@ -481,7 +477,7 @@ async function importExistingAll() {
       `;
     }
 
-    showToast('기존 배정을 반영했어요.');
+    showToast('최신 시간표로 업데이트했어요.');
     // renderManage()가 화면 전체를 다시 그리므로, 그 후에 결과 박스를 다시 채워줌
     await renderManage();
     const freshBox = document.getElementById('importResultBox');
@@ -510,7 +506,7 @@ function manageRowHTML(cls) {
   return `
     <div class="admin-class-row">
       <div class="time">${cls.weekday}요일 ${cls.timeStart}-${cls.timeEnd}</div>
-      <div class="place">${escapeHTML(cls.location)} ${escapeHTML(cls.room || '')} · ${escapeHTML(cls.className)} · 학생 ${cls.studentCount}명 (최소 ${cls.minNeeded}명 필요)</div>
+      <div class="place">${escapeHTML(cls.location)} ${escapeHTML(cls.room || '')} · ${escapeHTML(cls.className)} · 학생 ${cls.studentCount}명 · 첨삭진 ${cls.approvedCount}명 배정됨</div>
       <div class="teacher-list">${assignedList || '<span style="color:#adb5bd;font-size:12px;">배정 없음</span>'}</div>
       <div class="actions">
         <select id="assign_sel_${cls.id}" style="max-width:140px;">
