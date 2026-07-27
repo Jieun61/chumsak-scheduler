@@ -1,0 +1,234 @@
+{
+  "teachers": [
+    {
+      "id": 1,
+      "name": "총괄관리자",
+      "pin": "1004",
+      "role": "admin",
+      "createdAt": "2026-07-27T11:08:42.019Z"
+    }
+  ],
+  "classes": [
+    {
+      "id": 1,
+      "weekday": "월",
+      "timeStart": "14:30",
+      "timeEnd": "16:30",
+      "location": "대치 카이로스",
+      "room": "201호",
+      "className": "기실방",
+      "studentCount": 27,
+      "startInfo": "7/20 개강 (4주)",
+      "notes": "",
+      "existingNote": "김지원T, 김지희, 이지은"
+    },
+    {
+      "id": 2,
+      "weekday": "화",
+      "timeStart": "14:30",
+      "timeEnd": "16:30",
+      "location": "목동 시대인재 W관",
+      "room": "201호",
+      "className": "기실방",
+      "studentCount": 51,
+      "startInfo": "7/21 개강 (4주)",
+      "notes": "",
+      "existingNote": "김지원T, 김지희, 김민주, 기희진, 임해창"
+    },
+    {
+      "id": 3,
+      "weekday": "수",
+      "timeStart": "14:30",
+      "timeEnd": "16:30",
+      "location": "분당 시대인재",
+      "room": "802호",
+      "className": "기실방",
+      "studentCount": 20,
+      "startInfo": "7/22 개강 (4주)",
+      "notes": "",
+      "existingNote": "권준형T, 김지희"
+    },
+    {
+      "id": 4,
+      "weekday": "금",
+      "timeStart": "14:30",
+      "timeEnd": "16:30",
+      "location": "대치 시대인재 N관",
+      "room": "104호",
+      "className": "기실방",
+      "studentCount": 71,
+      "startInfo": "7/24 개강 (4주)",
+      "notes": "",
+      "existingNote": "최유설T, 김세현, 김지민, 정주승, 기희진, 허윤서, 송해연"
+    },
+    {
+      "id": 5,
+      "weekday": "토",
+      "timeStart": "08:30",
+      "timeEnd": "10:50",
+      "location": "대치 시대인재 N관",
+      "room": "104호",
+      "className": "연세대집중반",
+      "studentCount": 72,
+      "startInfo": "7/11 재개강",
+      "notes": "",
+      "existingNote": "정주승T, 김지희, 김민혁, 이지은, 안중석, 강민서, 장재완"
+    },
+    {
+      "id": 6,
+      "weekday": "토",
+      "timeStart": "12:00",
+      "timeEnd": "14:20",
+      "location": "대치 명인학원",
+      "room": "601호",
+      "className": "실전반",
+      "studentCount": 12,
+      "startInfo": "7/11 개강",
+      "notes": "",
+      "existingNote": "안중석/박평호T, 이지환"
+    },
+    {
+      "id": 7,
+      "weekday": "토",
+      "timeStart": "14:00",
+      "timeEnd": "16:20",
+      "location": "대치 카이로스",
+      "room": "201호",
+      "className": "실전반",
+      "studentCount": 37,
+      "startInfo": "7/11 개강",
+      "notes": "",
+      "existingNote": "박평호T, 김민혁, 정주승, 김민주"
+    },
+    {
+      "id": 8,
+      "weekday": "일",
+      "timeStart": "08:30",
+      "timeEnd": "10:50",
+      "location": "분당 시대인재",
+      "room": "802호",
+      "className": "실전반",
+      "studentCount": 35,
+      "startInfo": "7/12 재개강",
+      "notes": "8/2 - 최지영X/박희명O, 8/9 - 최지영X/김세현O",
+      "existingNote": "나선T, 최지영, 정주승, 남민정"
+    },
+    {
+      "id": 9,
+      "weekday": "일",
+      "timeStart": "14:30",
+      "timeEnd": "16:30",
+      "location": "대치 카이로스",
+      "room": "201호",
+      "className": "기실방",
+      "studentCount": 37,
+      "startInfo": "7/12 개강 (5주)",
+      "notes": "",
+      "existingNote": "김지원T, 정주승, 송해연, 이지은"
+    },
+    {
+      "id": 10,
+      "weekday": "월",
+      "timeStart": "18:00",
+      "timeEnd": "20:20",
+      "location": "목동 시대인재 W관",
+      "room": "202호",
+      "className": "실전반",
+      "studentCount": 56,
+      "startInfo": "7/6 재개강",
+      "notes": "",
+      "existingNote": "김민이T, 천주원, 김지희, 유경현, 민지영, 임해창"
+    },
+    {
+      "id": 11,
+      "weekday": "화",
+      "timeStart": "18:00",
+      "timeEnd": "20:20",
+      "location": "목동 시대인재 W관",
+      "room": "202호",
+      "className": "실전반",
+      "studentCount": 54,
+      "startInfo": "7/7 재개강",
+      "notes": "",
+      "existingNote": "김성민T, 김지원, 유경현, 안중석, 임해창"
+    },
+    {
+      "id": 12,
+      "weekday": "수",
+      "timeStart": "18:00",
+      "timeEnd": "20:20",
+      "location": "분당 시대인재",
+      "room": "802호",
+      "className": "실전반",
+      "studentCount": 28,
+      "startInfo": "7/8 재개강",
+      "notes": "7/29 - 최지영X, 나선X/정주승O, 김세현O · 8/5 - 최지영X/김세현O",
+      "existingNote": "나선T, 최지영, 권준형"
+    },
+    {
+      "id": 13,
+      "weekday": "목",
+      "timeStart": "18:00",
+      "timeEnd": "20:20",
+      "location": "대치 시대인재 N관",
+      "room": "303호",
+      "className": "실전반",
+      "studentCount": 54,
+      "startInfo": "7/9 재개강",
+      "notes": "",
+      "existingNote": "박평호T, 김세현, 김지민, 조성원, 라아영, 이지환"
+    },
+    {
+      "id": 14,
+      "weekday": "금",
+      "timeStart": "18:00",
+      "timeEnd": "20:20",
+      "location": "대치 시대인재 N관",
+      "room": "104호",
+      "className": "실전반",
+      "studentCount": 57,
+      "startInfo": "7/10 재개강",
+      "notes": "",
+      "existingNote": "정주승T, 김세현, 김지민, 유경현, 김민주, 임해창"
+    },
+    {
+      "id": 15,
+      "weekday": "토",
+      "timeStart": "18:00",
+      "timeEnd": "20:20",
+      "location": "목동 시대인재(본관) 예술인회관",
+      "room": "606호",
+      "className": "실전반",
+      "studentCount": 66,
+      "startInfo": "7/11 재개강",
+      "notes": "",
+      "existingNote": "권준형T, 안중석, 김민이, 이지은, 정주승, 김민주, 장재완"
+    },
+    {
+      "id": 16,
+      "weekday": "일",
+      "timeStart": "18:00",
+      "timeEnd": "20:20",
+      "location": "목동 시대인재 W관",
+      "room": "202호",
+      "className": "실전반",
+      "studentCount": 52,
+      "startInfo": "7/12 재개강",
+      "notes": "",
+      "existingNote": "이경근T, 천주원, 김지민, 이지은, 정주승, 김민주"
+    }
+  ],
+  "classTeachers": [],
+  "sessions": [
+    {
+      "token": "1b8c0bf41c2c4a8144aba2b0294d446b813b407b9e927724",
+      "teacherId": 1,
+      "createdAt": "2026-07-27T11:08:42.804Z"
+    }
+  ],
+  "counters": {
+    "teachers": 1,
+    "classes": 16,
+    "classTeachers": 0
+  }
+}

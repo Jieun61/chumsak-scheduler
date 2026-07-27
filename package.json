@@ -1,0 +1,12 @@
+{
+  "name": "chumsak-scheduler",
+  "version": "1.0.0",
+  "description": "논술 첨삭진 시간표/배정 관리 웹앱",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2"
+  }
+}
