@@ -188,6 +188,104 @@ app.delete('/api/classes/:id/request', auth, (req, res) => {
   res.json({ ok: true });
 });
 
+// ---------- 첨삭 기록 (서면/대면, 정산용) ----------
+// 학생 답안지를 배정받으면 서면첨삭은 무조건 하는 것으로 봄 -> 기록 하나 = 서면첨삭 1건
+// 그 학생을 따로 불러서 대면으로도 첨삭했으면 inPerson을 true로 표시
+// 단가: 서면 9,000원(공통) / 대면은 기실방 4,000원, 그 외(실전반·연세대집중반 등) 5,000원
+
+const WRITTEN_RATE = 9000;
+function inPersonRateFor(className) {
+  return className === '기실방' ? 4000 : 5000;
+}
+
+function recordWithClass(rec) {
+  const cls = db.data.classes.find((c) => c.id === rec.classId);
+  return { ...rec, class: cls || null };
+}
+
+// 이번 달(또는 지정한 달)의 내 첨삭 기록 + 정산 요약
+app.get('/api/me/records', auth, (req, res) => {
+  const month = (req.query.month || new Date().toISOString().slice(0, 7)); // 'YYYY-MM'
+  const myRecords = db.data.records
+    .filter((r) => r.teacherId === req.teacher.id && r.date.startsWith(month))
+    .sort((a, b) => (a.date < b.date ? 1 : -1));
+
+  let writtenCount = 0;
+  let inPersonCount4000 = 0;
+  let inPersonCount5000 = 0;
+
+  const withClass = myRecords.map((r) => {
+    writtenCount += 1;
+    const cls = db.data.classes.find((c) => c.id === r.classId);
+    if (r.inPerson) {
+      const rate = inPersonRateFor(cls ? cls.className : '');
+      if (rate === 4000) inPersonCount4000 += 1;
+      else inPersonCount5000 += 1;
+    }
+    return { ...r, class: cls || null };
+  });
+
+  const totalPay = writtenCount * WRITTEN_RATE + inPersonCount4000 * 4000 + inPersonCount5000 * 5000;
+
+  res.json({
+    month,
+    records: withClass,
+    summary: {
+      writtenCount,
+      writtenRate: WRITTEN_RATE,
+      inPersonCount4000,
+      inPersonCount5000,
+      totalPay,
+    },
+  });
+});
+
+// 새 기록 추가 (학생 이름 하나 = 서면첨삭 1건, 대면 여부는 기본 false)
+app.post('/api/records', auth, (req, res) => {
+  const { classId, date, studentName } = req.body;
+  if (!classId || !date || !studentName || !studentName.trim()) {
+    return res.status(400).json({ error: '수업, 날짜, 학생 이름을 모두 입력해주세요.' });
+  }
+  const cls = db.data.classes.find((c) => c.id === Number(classId));
+  if (!cls) return res.status(404).json({ error: '수업을 찾을 수 없어요.' });
+
+  const record = {
+    id: db.nextId('records'),
+    teacherId: req.teacher.id,
+    classId: Number(classId),
+    date, // 'YYYY-MM-DD'
+    studentName: studentName.trim(),
+    inPerson: false,
+    createdAt: new Date().toISOString(),
+  };
+  db.data.records.push(record);
+  db.save();
+  res.json(recordWithClass(record));
+});
+
+// 대면첨삭 여부 수정 (본인 기록만)
+app.put('/api/records/:id', auth, (req, res) => {
+  const record = db.data.records.find((r) => r.id === Number(req.params.id));
+  if (!record) return res.status(404).json({ error: '기록을 찾을 수 없어요.' });
+  if (record.teacherId !== req.teacher.id) return res.status(403).json({ error: '본인 기록만 수정할 수 있어요.' });
+  if (typeof req.body.inPerson === 'boolean') record.inPerson = req.body.inPerson;
+  if (typeof req.body.studentName === 'string' && req.body.studentName.trim()) {
+    record.studentName = req.body.studentName.trim();
+  }
+  db.save();
+  res.json(recordWithClass(record));
+});
+
+// 기록 삭제 (본인 기록만)
+app.delete('/api/records/:id', auth, (req, res) => {
+  const record = db.data.records.find((r) => r.id === Number(req.params.id));
+  if (!record) return res.status(404).json({ error: '기록을 찾을 수 없어요.' });
+  if (record.teacherId !== req.teacher.id) return res.status(403).json({ error: '본인 기록만 삭제할 수 있어요.' });
+  db.data.records = db.data.records.filter((r) => r.id !== record.id);
+  db.save();
+  res.json({ ok: true });
+});
+
 // ---------- 관리자 전용 ----------
 
 // 승인 대기 중인 신청 목록

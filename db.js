@@ -110,7 +110,8 @@ function buildFreshData() {
     classes: [],
     classTeachers: [],
     sessions: [],
-    counters: { teachers: 0, classes: 0, classTeachers: 0 },
+    records: [], // 첨삭(서면/대면) 기록
+    counters: { teachers: 0, classes: 0, classTeachers: 0, records: 0 },
   };
   for (const c of SEED_CLASSES) {
     data.counters.classes += 1;
@@ -146,6 +147,9 @@ function load() {
     save();
   } else {
     data = JSON.parse(fs.readFileSync(DATA_FILE, 'utf-8'));
+    // 예전 버전 데이터 파일에는 records가 없을 수 있어서 안전하게 채워줌
+    if (!data.records) data.records = [];
+    if (!data.counters.records) data.counters.records = 0;
   }
   return data;
 }

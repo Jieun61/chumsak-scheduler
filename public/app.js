@@ -127,11 +127,12 @@ function switchTab(tab) {
   document.querySelectorAll('#tabs button').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.tab === tab);
   });
-  ['all', 'mine', 'requests', 'manage', 'settings'].forEach((t) => {
+  ['all', 'mine', 'records', 'requests', 'manage', 'settings'].forEach((t) => {
     document.getElementById('panel-' + t).classList.toggle('hidden', t !== tab);
   });
   if (tab === 'all') renderAllClasses();
   if (tab === 'mine') renderMyClasses();
+  if (tab === 'records') renderRecords();
   if (tab === 'requests') renderRequests();
   if (tab === 'manage') renderManage();
   if (tab === 'settings') renderSettings();
@@ -313,6 +314,153 @@ async function renderMyClasses() {
     panel.innerHTML = html;
   } catch (e) {
     panel.innerHTML = `<p class="empty-msg">${escapeHTML(e.message)}</p>`;
+  }
+}
+
+// ---------- 첨삭 기록 (서면/대면, 정산) ----------
+let recordsMonth = new Date().toISOString().slice(0, 7); // 'YYYY-MM'
+let recordsMyClassesCache = [];
+
+function todayStr() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+async function renderRecords() {
+  const panel = document.getElementById('panel-records');
+  panel.innerHTML = '<p class="empty-msg">불러오는 중...</p>';
+  try {
+    const [myClasses, data] = await Promise.all([
+      api('/api/me/classes'),
+      api(`/api/me/records?month=${recordsMonth}`),
+    ]);
+    recordsMyClassesCache = myClasses;
+
+    const s = data.summary;
+    const summaryHTML = `
+      <div class="form-card">
+        <h3>이번 달 정산 요약</h3>
+        <div style="margin-bottom:10px;">
+          <label style="display:inline-block;margin:0 8px 0 0;">조회 월</label>
+          <input type="month" id="recordsMonthInput" value="${recordsMonth}" style="width:auto;display:inline-block;padding:8px;" onchange="changeRecordsMonth(this.value)" />
+        </div>
+        <div style="font-size:14px;line-height:1.9;">
+          서면첨삭 ${s.writtenCount}건 × ${s.writtenRate.toLocaleString()}원 = <b>${(s.writtenCount * s.writtenRate).toLocaleString()}원</b><br/>
+          대면첨삭(기실방) ${s.inPersonCount4000}건 × 4,000원 = <b>${(s.inPersonCount4000 * 4000).toLocaleString()}원</b><br/>
+          대면첨삭(실전반 등) ${s.inPersonCount5000}건 × 5,000원 = <b>${(s.inPersonCount5000 * 5000).toLocaleString()}원</b><br/>
+          <span style="font-size:16px;">합계: <b style="color:var(--primary);">${s.totalPay.toLocaleString()}원</b></span>
+        </div>
+      </div>
+    `;
+
+    const classOptions = myClasses
+      .map((c) => `<option value="${c.id}">${c.weekday} ${c.timeStart} · ${escapeHTML(c.location)} · ${escapeHTML(c.className)}</option>`)
+      .join('');
+
+    const formHTML = `
+      <div class="form-card">
+        <h3>첨삭 기록 추가</h3>
+        <p style="color:var(--muted);font-size:13px;margin:0 0 10px;">
+          학생을 추가하면 서면첨삭 1건으로 자동 기록돼요. 그 학생을 대면으로도 첨삭했다면 아래 목록에서 "대면첨삭" 체크박스를 눌러주세요.
+        </p>
+        <label>날짜</label>
+        <input type="date" id="rec_date" value="${todayStr()}" />
+        <label>수업</label>
+        <select id="rec_class">${classOptions || '<option value="">배정된 수업이 없어요</option>'}</select>
+        <label>학생 이름</label>
+        <div style="display:flex;gap:8px;">
+          <input type="text" id="rec_student" placeholder="예: 홍길동" style="flex:1;" />
+          <button class="btn-secondary" style="white-space:nowrap;" onclick="addRecord()">추가</button>
+        </div>
+      </div>
+    `;
+
+    let historyHTML = '<div class="form-card"><h3>기록 목록</h3>';
+    if (!data.records.length) {
+      historyHTML += '<p class="empty-msg">이번 달 기록이 없어요.</p>';
+    } else {
+      const byDate = {};
+      data.records.forEach((r) => {
+        if (!byDate[r.date]) byDate[r.date] = [];
+        byDate[r.date].push(r);
+      });
+      Object.keys(byDate)
+        .sort((a, b) => (a < b ? 1 : -1))
+        .forEach((date) => {
+          historyHTML += `<div class="day-title" style="margin-top:12px;">${date}</div>`;
+          byDate[date].forEach((r) => {
+            const clsLabel = r.class ? `${escapeHTML(r.class.location)} · ${escapeHTML(r.class.className)}` : '(삭제된 수업)';
+            historyHTML += `
+              <div class="req-card" style="margin-bottom:8px;">
+                <div class="who">${escapeHTML(r.studentName)}</div>
+                <div class="what">${clsLabel}</div>
+                <div class="req-actions" style="align-items:center;">
+                  <label style="display:inline-flex;align-items:center;gap:4px;font-size:13px;color:var(--text);margin:0;">
+                    <input type="checkbox" style="width:auto;" ${r.inPerson ? 'checked' : ''} onchange="toggleInPerson(${r.id}, this.checked)" /> 대면첨삭
+                  </label>
+                  <button class="btn-danger btn-small" onclick="deleteRecord(${r.id})">삭제</button>
+                </div>
+              </div>
+            `;
+          });
+        });
+    }
+    historyHTML += '</div>';
+
+    panel.innerHTML = summaryHTML + formHTML + historyHTML;
+  } catch (e) {
+    panel.innerHTML = `<p class="empty-msg">${escapeHTML(e.message)}</p>`;
+  }
+}
+
+function changeRecordsMonth(value) {
+  if (!value) return;
+  recordsMonth = value;
+  renderRecords();
+}
+
+async function addRecord() {
+  const date = document.getElementById('rec_date').value;
+  const classId = document.getElementById('rec_class').value;
+  const studentInput = document.getElementById('rec_student');
+  const studentName = studentInput.value.trim();
+  if (!date || !classId) {
+    showToast('날짜와 수업을 선택해주세요.');
+    return;
+  }
+  if (!studentName) {
+    showToast('학생 이름을 입력해주세요.');
+    return;
+  }
+  try {
+    await api('/api/records', 'POST', { classId: Number(classId), date, studentName });
+    studentInput.value = '';
+    studentInput.focus();
+    showToast('기록했어요.');
+    // 방금 선택한 날짜의 달로 화면을 맞춰서 바로 보이게 함
+    recordsMonth = date.slice(0, 7);
+    renderRecords();
+  } catch (e) {
+    showToast(e.message);
+  }
+}
+
+async function toggleInPerson(id, checked) {
+  try {
+    await api(`/api/records/${id}`, 'PUT', { inPerson: checked });
+    renderRecords();
+  } catch (e) {
+    showToast(e.message);
+  }
+}
+
+async function deleteRecord(id) {
+  if (!confirm('이 기록을 삭제할까요?')) return;
+  try {
+    await api(`/api/records/${id}`, 'DELETE');
+    showToast('삭제했어요.');
+    renderRecords();
+  } catch (e) {
+    showToast(e.message);
   }
 }
 
