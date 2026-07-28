@@ -360,17 +360,17 @@ async function renderRecords() {
       <div class="form-card">
         <h3>첨삭 기록 추가</h3>
         <p style="color:var(--muted);font-size:13px;margin:0 0 10px;">
-          학생을 추가하면 서면첨삭 1건으로 자동 기록돼요. 그 학생을 대면으로도 첨삭했다면 아래 목록에서 "대면첨삭" 체크박스를 눌러주세요.
+          배정받은 학생 이름을 한 번에 입력하면(보통 7~10명) 전부 서면첨삭 1건씩 자동 기록돼요.
+          나중에 한두 명만 추가하거나 빠뜨린 학생을 챙길 때도 같은 칸에 이름만 적어서 추가하면 돼요.
+          대면으로도 첨삭한 학생은 아래 기록 목록에서 "대면첨삭" 체크박스를 눌러주세요.
         </p>
         <label>날짜</label>
         <input type="date" id="rec_date" value="${todayStr()}" />
         <label>수업</label>
         <select id="rec_class">${classOptions || '<option value="">배정된 수업이 없어요</option>'}</select>
-        <label>학생 이름</label>
-        <div style="display:flex;gap:8px;">
-          <input type="text" id="rec_student" placeholder="예: 홍길동" style="flex:1;" />
-          <button class="btn-secondary" style="white-space:nowrap;" onclick="addRecord()">추가</button>
-        </div>
+        <label>학생 이름 (한 줄에 한 명씩, 또는 쉼표로 구분)</label>
+        <textarea id="rec_students" rows="4" placeholder="예:&#10;김민수&#10;박지은&#10;최현우"></textarea>
+        <button class="btn-primary" onclick="addRecordsBulk()">일괄 등록</button>
       </div>
     `;
 
@@ -418,25 +418,30 @@ function changeRecordsMonth(value) {
   renderRecords();
 }
 
-async function addRecord() {
+async function addRecordsBulk() {
   const date = document.getElementById('rec_date').value;
   const classId = document.getElementById('rec_class').value;
-  const studentInput = document.getElementById('rec_student');
-  const studentName = studentInput.value.trim();
+  const textarea = document.getElementById('rec_students');
+  // 줄바꿈이든 쉼표든 상관없이 이름 목록으로 나눠줌
+  const studentNames = textarea.value
+    .split(/[\n,]/)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+
   if (!date || !classId) {
     showToast('날짜와 수업을 선택해주세요.');
     return;
   }
-  if (!studentName) {
-    showToast('학생 이름을 입력해주세요.');
+  if (!studentNames.length) {
+    showToast('학생 이름을 한 명 이상 입력해주세요.');
     return;
   }
   try {
-    await api('/api/records', 'POST', { classId: Number(classId), date, studentName });
-    studentInput.value = '';
-    studentInput.focus();
-    showToast('기록했어요.');
-    // 방금 선택한 날짜의 달로 화면을 맞춰서 바로 보이게 함
+    const result = await api('/api/records/bulk', 'POST', { classId: Number(classId), date, studentNames });
+    textarea.value = '';
+    let msg = `${result.created.length}명 기록했어요.`;
+    if (result.skipped.length) msg += ` (이미 등록된 ${result.skipped.length}명은 건너뜀: ${result.skipped.join(', ')})`;
+    showToast(msg);
     recordsMonth = date.slice(0, 7);
     renderRecords();
   } catch (e) {
@@ -520,6 +525,20 @@ async function renderManage() {
   try {
     const [classes, teachers] = await Promise.all([api('/api/classes'), api('/api/admin/teachers')]);
     allTeachersCache = teachers;
+
+    const studentSearchHTML = `
+      <div class="form-card">
+        <h3>학생 검색 (담당 선생님 찾기)</h3>
+        <p style="color:var(--muted);font-size:13px;margin:0 0 10px;">
+          "OOO 학생 첨삭한 선생님 연락주세요" 같은 문의가 오면, 학생 이름으로 검색해서 어느 선생님이 언제 첨삭했는지 바로 찾을 수 있어요.
+        </p>
+        <div style="display:flex;gap:8px;">
+          <input type="text" id="studentSearchInput" placeholder="학생 이름 입력" style="flex:1;" onkeydown="if(event.key==='Enter') searchStudent()" />
+          <button class="btn-secondary" style="white-space:nowrap;" onclick="searchStudent()">검색</button>
+        </div>
+        <div id="studentSearchResult"></div>
+      </div>
+    `;
 
     const scheduleUpdateHTML = `
       <div class="form-card">
@@ -625,7 +644,7 @@ async function renderManage() {
       </div>
     `;
 
-    panel.innerHTML = scheduleUpdateHTML + teacherManageHTML + formHTML + listHTML + dangerZoneHTML;
+    panel.innerHTML = studentSearchHTML + scheduleUpdateHTML + teacherManageHTML + formHTML + listHTML + dangerZoneHTML;
   } catch (e) {
     panel.innerHTML = `<p class="empty-msg">${escapeHTML(e.message)}</p>`;
   }
@@ -671,6 +690,39 @@ function manageRowHTML(cls) {
       </div>
     </div>
   `;
+}
+
+async function searchStudent() {
+  const input = document.getElementById('studentSearchInput');
+  const q = input.value.trim();
+  const box = document.getElementById('studentSearchResult');
+  if (!q) {
+    box.innerHTML = '';
+    return;
+  }
+  box.innerHTML = '<p class="empty-msg">검색 중...</p>';
+  try {
+    const results = await api(`/api/admin/records/search?studentName=${encodeURIComponent(q)}`);
+    if (!results.length) {
+      box.innerHTML = '<p class="empty-msg">해당 이름으로 기록된 첨삭이 없어요.</p>';
+      return;
+    }
+    box.innerHTML = results
+      .map((r) => {
+        const clsLabel = r.class
+          ? `${r.class.weekday} ${r.class.timeStart} · ${escapeHTML(r.class.location)} · ${escapeHTML(r.class.className)}`
+          : '(삭제된 수업)';
+        return `
+          <div class="req-card" style="margin-top:8px;">
+            <div class="who">${escapeHTML(r.studentName)} — ${escapeHTML(r.teacherName)} 선생님</div>
+            <div class="what">${r.date} · ${clsLabel} ${r.inPerson ? '· 대면첨삭 포함' : ''}</div>
+          </div>
+        `;
+      })
+      .join('');
+  } catch (e) {
+    box.innerHTML = `<p class="empty-msg">${escapeHTML(e.message)}</p>`;
+  }
 }
 
 async function updateStudentCount(classId) {

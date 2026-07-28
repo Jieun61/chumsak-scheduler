@@ -240,7 +240,14 @@ app.get('/api/me/records', auth, (req, res) => {
   });
 });
 
+function alreadyRecorded(teacherId, classId, date, studentName) {
+  return db.data.records.some(
+    (r) => r.teacherId === teacherId && r.classId === classId && r.date === date && r.studentName === studentName
+  );
+}
+
 // 새 기록 추가 (학생 이름 하나 = 서면첨삭 1건, 대면 여부는 기본 false)
+// 나중에 한두 명만 추가/누락분을 챙길 때도 이 endpoint를 그대로 씀
 app.post('/api/records', auth, (req, res) => {
   const { classId, date, studentName } = req.body;
   if (!classId || !date || !studentName || !studentName.trim()) {
@@ -249,18 +256,62 @@ app.post('/api/records', auth, (req, res) => {
   const cls = db.data.classes.find((c) => c.id === Number(classId));
   if (!cls) return res.status(404).json({ error: '수업을 찾을 수 없어요.' });
 
+  const trimmedName = studentName.trim();
+  if (alreadyRecorded(req.teacher.id, Number(classId), date, trimmedName)) {
+    return res.status(400).json({ error: `${trimmedName} 학생은 이미 등록되어 있어요.` });
+  }
+
   const record = {
     id: db.nextId('records'),
     teacherId: req.teacher.id,
     classId: Number(classId),
     date, // 'YYYY-MM-DD'
-    studentName: studentName.trim(),
+    studentName: trimmedName,
     inPerson: false,
     createdAt: new Date().toISOString(),
   };
   db.data.records.push(record);
   db.save();
   res.json(recordWithClass(record));
+});
+
+// 여러 학생을 한 번에 추가 (보통 7~10명을 한꺼번에 배정받으니까 이걸로 한 번에 등록)
+// 이미 등록된 이름은 건너뛰고, 새로 등록된 것만 만들어줌
+app.post('/api/records/bulk', auth, (req, res) => {
+  const { classId, date, studentNames } = req.body;
+  if (!classId || !date || !Array.isArray(studentNames) || !studentNames.length) {
+    return res.status(400).json({ error: '수업, 날짜, 학생 이름 목록을 확인해주세요.' });
+  }
+  const cls = db.data.classes.find((c) => c.id === Number(classId));
+  if (!cls) return res.status(404).json({ error: '수업을 찾을 수 없어요.' });
+
+  const created = [];
+  const skipped = [];
+  // 중복 이름이 리스트 안에 여러 번 있어도 한 번만 등록되게 함
+  const seenThisBatch = new Set();
+
+  for (const raw of studentNames) {
+    const name = String(raw).trim();
+    if (!name) continue;
+    if (seenThisBatch.has(name) || alreadyRecorded(req.teacher.id, Number(classId), date, name)) {
+      skipped.push(name);
+      continue;
+    }
+    seenThisBatch.add(name);
+    const record = {
+      id: db.nextId('records'),
+      teacherId: req.teacher.id,
+      classId: Number(classId),
+      date,
+      studentName: name,
+      inPerson: false,
+      createdAt: new Date().toISOString(),
+    };
+    db.data.records.push(record);
+    created.push(recordWithClass(record));
+  }
+  db.save();
+  res.json({ created, skipped });
 });
 
 // 대면첨삭 여부 수정 (본인 기록만)
@@ -287,6 +338,29 @@ app.delete('/api/records/:id', auth, (req, res) => {
 });
 
 // ---------- 관리자 전용 ----------
+
+// 학생 이름으로 첨삭 기록 검색 -> 어느 선생님이 그 학생을 언제 첨삭했는지 바로 찾기
+// "7/21 목동월2 수업의 OOO 학생 첨삭한 선생님 연락주세요" 같은 문의에 바로 답할 수 있게 해줌
+app.get('/api/admin/records/search', auth, adminOnly, (req, res) => {
+  const q = (req.query.studentName || '').trim();
+  if (!q) return res.json([]);
+  const matches = db.data.records.filter((r) => r.studentName.includes(q));
+  const result = matches
+    .map((r) => {
+      const cls = db.data.classes.find((c) => c.id === r.classId);
+      const teacher = db.data.teachers.find((t) => t.id === r.teacherId);
+      return {
+        id: r.id,
+        date: r.date,
+        studentName: r.studentName,
+        inPerson: r.inPerson,
+        teacherName: teacher ? teacher.name : '(삭제된 선생님)',
+        class: cls || null,
+      };
+    })
+    .sort((a, b) => (a.date < b.date ? 1 : -1));
+  res.json(result);
+});
 
 // 승인 대기 중인 신청 목록
 app.get('/api/admin/requests', auth, adminOnly, (req, res) => {
