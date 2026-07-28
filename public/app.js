@@ -201,7 +201,17 @@ function escapeHTML(str) {
 // ---------- 전체 시간표 (달력형) ----------
 let allClassesCache = [];
 
-// 달력 칸 하나에 들어가는 요약 정보 (수업명/시간/개강일/학생수/첨삭진수/책임선생님만)
+// 달력에 크게 보이는 수업 이름을 [장소+요일+시작시각] 형태로 줄여서 만듦
+// 예: 대치 카이로스, 월요일, 14:30 시작 -> "대치월2" (분은 무시하고 시만, 12시간제 숫자만)
+function shortClassLabel(cls) {
+  const region = (cls.location || '').split(' ')[0] || cls.location || '';
+  const hour24 = parseInt((cls.timeStart || '0').split(':')[0], 10) || 0;
+  let hour12 = hour24 % 12;
+  if (hour12 === 0) hour12 = 12;
+  return `${region}${cls.weekday}${hour12}`;
+}
+
+// 달력 칸 하나에 들어가는 요약 정보 (수업명 축약형/시간/개강일/학생수/첨삭진수/책임선생님만)
 function calendarCardHTML(cls) {
   const responsible = cls.teachers.find((t) => t.isResponsible && t.status === 'approved');
   const respHTML = responsible
@@ -210,7 +220,7 @@ function calendarCardHTML(cls) {
 
   return `
     <div class="cal-card" onclick="openClassModal(${cls.id})">
-      <div class="cal-name">${escapeHTML(cls.className)}</div>
+      <div class="cal-name">${escapeHTML(shortClassLabel(cls))}</div>
       <div class="cal-time">${cls.timeStart}-${cls.timeEnd}</div>
       <div class="cal-start">${escapeHTML(cls.startInfo || '')}</div>
       <div class="cal-line">학생 ${cls.studentCount}명</div>
@@ -378,29 +388,37 @@ async function renderRecords() {
     if (!data.records.length) {
       historyHTML += '<p class="empty-msg">이번 달 기록이 없어요.</p>';
     } else {
+      // 날짜 -> 수업 순서로 묶어서, 같은 날 여러 수업을 했어도 수업별로 학생이 구분되어 보이게 함
       const byDate = {};
       data.records.forEach((r) => {
-        if (!byDate[r.date]) byDate[r.date] = [];
-        byDate[r.date].push(r);
+        if (!byDate[r.date]) byDate[r.date] = {};
+        const key = r.classId;
+        if (!byDate[r.date][key]) byDate[r.date][key] = { cls: r.class, items: [] };
+        byDate[r.date][key].items.push(r);
       });
       Object.keys(byDate)
         .sort((a, b) => (a < b ? 1 : -1))
         .forEach((date) => {
           historyHTML += `<div class="day-title" style="margin-top:12px;">${date}</div>`;
-          byDate[date].forEach((r) => {
-            const clsLabel = r.class ? `${escapeHTML(r.class.location)} · ${escapeHTML(r.class.className)}` : '(삭제된 수업)';
-            historyHTML += `
-              <div class="req-card" style="margin-bottom:8px;">
-                <div class="who">${escapeHTML(r.studentName)}</div>
-                <div class="what">${clsLabel}</div>
-                <div class="req-actions" style="align-items:center;">
-                  <label style="display:inline-flex;align-items:center;gap:4px;font-size:13px;color:var(--text);margin:0;">
-                    <input type="checkbox" style="width:auto;" ${r.inPerson ? 'checked' : ''} onchange="toggleInPerson(${r.id}, this.checked)" /> 대면첨삭
-                  </label>
-                  <button class="btn-danger btn-small" onclick="deleteRecord(${r.id})">삭제</button>
+          Object.values(byDate[date]).forEach((group) => {
+            const cls = group.cls;
+            const clsLabel = cls
+              ? `${cls.weekday}요일 ${cls.timeStart} · ${escapeHTML(cls.location)} · ${escapeHTML(cls.className)}`
+              : '(삭제된 수업)';
+            historyHTML += `<div style="font-weight:700;font-size:13px;color:var(--primary);margin:10px 0 4px;">${clsLabel}</div>`;
+            group.items.forEach((r) => {
+              historyHTML += `
+                <div class="req-card" style="margin-bottom:8px;">
+                  <div class="who">${escapeHTML(r.studentName)}</div>
+                  <div class="req-actions" style="align-items:center;">
+                    <label style="display:inline-flex;align-items:center;gap:4px;font-size:13px;color:var(--text);margin:0;">
+                      <input type="checkbox" style="width:auto;" ${r.inPerson ? 'checked' : ''} onchange="toggleInPerson(${r.id}, this.checked)" /> 대면첨삭
+                    </label>
+                    <button class="btn-danger btn-small" onclick="deleteRecord(${r.id})">삭제</button>
+                  </div>
                 </div>
-              </div>
-            `;
+              `;
+            });
           });
         });
     }
