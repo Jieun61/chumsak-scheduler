@@ -51,38 +51,57 @@ function pub(teacher) {
   return { id: teacher.id, name: teacher.name, role: teacher.role };
 }
 
-// ---------- 회원가입 / 로그인 ----------
+// ---------- 회원가입(=가입 승인된 이름을 본인 비밀번호로 등록) / 로그인 ----------
+//
+// 이제는 "아무나" 가입할 수 없어요. 총괄관리자가 "첨삭진 관리"에서 먼저 이름을 등록해둬야
+// 그 이름으로 처음 로그인할 때 비밀번호(4자리)를 정해서 가입(=계정 활성화)할 수 있어요.
+// 관리자가 등록한 이름은 pin 값이 null인 상태로 존재합니다 (아직 본인이 비밀번호를 정하지 않음).
 
-// 처음 오는 선생님: 이름 + 4자리 비밀번호로 가입
+// 처음 로그인하는 선생님: 이름 + 원하는 4자리 비밀번호로 계정을 "가입 완료" 상태로 만듦
 app.post('/api/signup', (req, res) => {
   const { name, pin } = req.body;
   if (!name || !name.trim()) return res.status(400).json({ error: '이름을 입력해주세요.' });
   if (!isValidPin(pin)) return res.status(400).json({ error: '비밀번호는 숫자 4자리여야 해요.' });
+
+  const trimmedName = name.trim();
+  const teacher = db.data.teachers.find((t) => t.name === trimmedName);
+
+  if (!teacher) {
+    return res
+      .status(404)
+      .json({ error: '총괄관리자가 등록하지 않은 이름이에요. 총괄관리자에게 이름 등록을 요청해주세요.' });
+  }
+  if (teacher.pin !== null) {
+    return res.status(400).json({ error: '이미 가입된 이름이에요. 이름과 비밀번호로 로그인해주세요.' });
+  }
   if (db.data.teachers.some((t) => t.pin === pin)) {
     return res.status(400).json({ error: '이미 사용 중인 비밀번호예요. 다른 4자리 숫자를 골라주세요.' });
   }
-  const teacher = {
-    id: db.nextId('teachers'),
-    name: name.trim(),
-    pin,
-    role: 'teacher',
-    createdAt: new Date().toISOString(),
-  };
-  db.data.teachers.push(teacher);
+
+  teacher.pin = pin;
   const token = makeToken();
   db.data.sessions.push({ token, teacherId: teacher.id, createdAt: new Date().toISOString() });
   db.save();
   res.json({ token, teacher: pub(teacher) });
 });
 
-// 이미 가입한 선생님: 4자리 비밀번호만 입력하면 로그인
+// 이미 가입한 선생님 로그인: 비밀번호(4자리)만 입력해도 되고, 이름을 함께 입력해도 돼요.
+// 이름을 함께 입력하면 이름+비밀번호가 둘 다 맞아야 로그인됩니다.
 app.post('/api/login', (req, res) => {
-  const { pin } = req.body;
+  const { pin, name } = req.body;
   if (!isValidPin(pin)) return res.status(400).json({ error: '숫자 4자리를 입력해주세요.' });
-  const teacher = db.data.teachers.find((t) => t.pin === pin);
-  if (!teacher) {
-    return res.status(404).json({ error: '등록되지 않은 비밀번호예요. 처음이시면 이름도 함께 입력해주세요.' });
+
+  let candidates = db.data.teachers.filter((t) => t.pin === pin);
+  if (name && name.trim()) {
+    const trimmedName = name.trim();
+    candidates = candidates.filter((t) => t.name === trimmedName);
   }
+  const teacher = candidates[0];
+
+  if (!teacher) {
+    return res.status(404).json({ error: '이름 또는 비밀번호가 일치하지 않아요.' });
+  }
+
   const token = makeToken();
   db.data.sessions.push({ token, teacherId: teacher.id, createdAt: new Date().toISOString() });
   db.save();
@@ -200,119 +219,75 @@ app.post('/api/admin/requests/:id/reject', auth, adminOnly, (req, res) => {
   res.json({ ok: true });
 });
 
-// 전체 선생님 목록 (관리자가 수동 배정할 때 선택하기 위함)
-// pin, pinIsTemporary도 함께 내려줘서 "아직 로그인 안 한 선생님"을 관리자가 확인할 수 있게 함
+// ---------- 관리자: 첨삭진(선생님) 관리 ----------
+// 총괄관리자가 이름을 미리 등록해둬야, 그 이름으로 첫 로그인(가입)이 가능해요.
+
 app.get('/api/admin/teachers', auth, adminOnly, (req, res) => {
   res.json(
     db.data.teachers.map((t) => ({
       id: t.id,
       name: t.name,
       role: t.role,
-      pin: t.pin,
-      pinIsTemporary: !!t.pinIsTemporary,
+      claimed: t.pin !== null, // true면 이미 본인이 비밀번호를 정해서 가입 완료한 상태
     }))
   );
 });
 
-// ---------- 기존(사진) 시간표에 적혀있던 배정을 실제 계정/배정으로 변환 ----------
-// existingNote 예: "김지원T, 김지희, 이지은" 또는 "안중석/박평호T, 이지환"
-// -> 이름이 T로 끝나면 책임(T) 선생님, "/"는 대체 인원 표시로 보고 각각 분리
-
-function genUniquePin() {
-  let pin;
-  do {
-    pin = String(Math.floor(1000 + Math.random() * 9000));
-  } while (db.data.teachers.some((t) => t.pin === pin));
-  return pin;
-}
-
-function parseExistingNote(note) {
-  if (!note) return [];
-  return note
-    .split(',')
-    .flatMap((seg) => {
-      seg = seg.trim();
-      if (!seg) return [];
-      const parts = seg.includes('/') ? seg.split('/') : [seg];
-      return parts.map((p) => {
-        p = p.trim();
-        const isResponsible = /T$/.test(p);
-        const name = p.replace(/T$/, '').trim();
-        return { name, isResponsible };
-      });
-    })
-    .filter((x) => x.name);
-}
-
-// 한 수업의 existingNote를 실제 계정+배정으로 반영. 이미 있는 이름이면 계정을 재사용.
-function importForClass(cls) {
-  const parsed = parseExistingNote(cls.existingNote);
-  const result = [];
-  for (const { name, isResponsible } of parsed) {
-    let teacher = db.data.teachers.find((t) => t.name === name);
-    let isNewAccount = false;
-    let showPin = null;
-
-    if (!teacher) {
-      const pin = genUniquePin();
-      teacher = {
-        id: db.nextId('teachers'),
-        name,
-        pin,
-        role: 'teacher',
-        pinIsTemporary: true, // 선생님이 아직 직접 정한 비밀번호가 아니라는 표시
-        createdAt: new Date().toISOString(),
-      };
-      db.data.teachers.push(teacher);
-      isNewAccount = true;
-      showPin = pin;
-    } else if (teacher.pinIsTemporary) {
-      showPin = teacher.pin; // 아직 임시 비밀번호 상태면 다시 보여줌 (관리자가 전달할 수 있게)
-    }
-
-    let ct = db.data.classTeachers.find((c) => c.classId === cls.id && c.teacherId === teacher.id);
-    if (!ct) {
-      db.data.classTeachers.push({
-        id: db.nextId('classTeachers'),
-        classId: cls.id,
-        teacherId: teacher.id,
-        isResponsible,
-        status: 'approved',
-        requestedAt: new Date().toISOString(),
-      });
-    } else if (isResponsible && !ct.isResponsible) {
-      ct.isResponsible = true;
-    }
-
-    result.push({ name: teacher.name, isNewAccount, pin: showPin, isResponsible });
+// 새 선생님 이름 등록 (아직 비밀번호는 없음 - 본인이 처음 로그인할 때 직접 정함)
+app.post('/api/admin/teachers', auth, adminOnly, (req, res) => {
+  const { name } = req.body;
+  if (!name || !name.trim()) return res.status(400).json({ error: '이름을 입력해주세요.' });
+  const trimmedName = name.trim();
+  if (db.data.teachers.some((t) => t.name === trimmedName)) {
+    return res.status(400).json({ error: '이미 등록된 이름이에요.' });
   }
-  return result;
-}
-
-// 수업 하나만 반영
-app.post('/api/admin/classes/:id/import-existing', auth, adminOnly, (req, res) => {
-  const cls = db.data.classes.find((c) => c.id === Number(req.params.id));
-  if (!cls) return res.status(404).json({ error: '수업을 찾을 수 없어요.' });
-  const result = importForClass(cls);
+  const teacher = {
+    id: db.nextId('teachers'),
+    name: trimmedName,
+    pin: null,
+    role: 'teacher',
+    createdAt: new Date().toISOString(),
+  };
+  db.data.teachers.push(teacher);
   db.save();
-  res.json({ classId: cls.id, teachers: result });
+  res.json({ id: teacher.id, name: teacher.name, role: teacher.role, claimed: false });
 });
 
-// 전체 수업 한 번에 반영 (수업 목록/학생수는 그대로 두고, 배정만 다시 채워 넣음)
-app.post('/api/admin/import-existing-all', auth, adminOnly, (req, res) => {
-  const results = db.data.classes.map((cls) => ({ classId: cls.id, teachers: importForClass(cls) }));
+// 선생님 삭제 (그 선생님의 수업 배정도 함께 정리됨)
+app.delete('/api/admin/teachers/:id', auth, adminOnly, (req, res) => {
+  const id = Number(req.params.id);
+  const teacher = db.data.teachers.find((t) => t.id === id);
+  if (!teacher) return res.status(404).json({ error: '선생님을 찾을 수 없어요.' });
+
+  const adminCount = db.data.teachers.filter((t) => t.role === 'admin').length;
+  if (teacher.role === 'admin' && adminCount <= 1) {
+    return res.status(400).json({ error: '마지막 남은 관리자 계정은 삭제할 수 없어요.' });
+  }
+
+  db.data.teachers = db.data.teachers.filter((t) => t.id !== id);
+  db.data.classTeachers = db.data.classTeachers.filter((ct) => ct.teacherId !== id);
+  db.data.sessions = db.data.sessions.filter((s) => s.teacherId !== id);
   db.save();
-  res.json(results);
+  res.json({ ok: true });
 });
 
-// 새 학기/새 두 달치 시간표 파일이 나왔을 때 쓰는 기능.
-// 수업 목록(요일/시간/장소/학생수 등)을 코드에 있는 최신 데이터(SEED_CLASSES)로 통째로 교체하고,
-// 그 안에 적힌 이름들로 배정까지 자동으로 다시 채워줌. 선생님 로그인 계정은 그대로 유지됨.
-app.post('/api/admin/reload-schedule', auth, adminOnly, (req, res) => {
-  db.resetClassesToSeed();
-  const results = db.data.classes.map((cls) => ({ classId: cls.id, teachers: importForClass(cls) }));
+// 관리자 권한 부여/해제
+app.post('/api/admin/teachers/:id/role', auth, adminOnly, (req, res) => {
+  const id = Number(req.params.id);
+  const { role } = req.body;
+  if (!['admin', 'teacher'].includes(role)) {
+    return res.status(400).json({ error: '역할 값이 올바르지 않아요.' });
+  }
+  const teacher = db.data.teachers.find((t) => t.id === id);
+  if (!teacher) return res.status(404).json({ error: '선생님을 찾을 수 없어요.' });
+
+  const adminCount = db.data.teachers.filter((t) => t.role === 'admin').length;
+  if (teacher.role === 'admin' && role !== 'admin' && adminCount <= 1) {
+    return res.status(400).json({ error: '마지막 남은 관리자 권한은 해제할 수 없어요.' });
+  }
+  teacher.role = role;
   db.save();
-  res.json({ classCount: db.data.classes.length, results });
+  res.json({ ok: true });
 });
 
 function buildClassFromBody(body, existing = {}) {
@@ -342,7 +317,7 @@ app.post('/api/admin/classes', auth, adminOnly, (req, res) => {
   res.json(classWithTeachers(cls));
 });
 
-// 수업 정보 수정 (시간표 변경 시 여기서 바로 고치면 모두에게 즉시 반영됨)
+// 수업 정보 수정 (학생 수, 시간, 장소 등 - 여기서 바로 고치면 모두에게 즉시 반영됨)
 app.put('/api/admin/classes/:id', auth, adminOnly, (req, res) => {
   const cls = db.data.classes.find((c) => c.id === Number(req.params.id));
   if (!cls) return res.status(404).json({ error: '수업을 찾을 수 없어요.' });
@@ -394,6 +369,22 @@ app.delete('/api/admin/classes/:classId/teachers/:teacherId', auth, adminOnly, (
     (ct) => !(ct.classId === classId && ct.teacherId === teacherId)
   );
   db.save();
+  res.json({ ok: true });
+});
+
+// 새 학기/새 두 달치 시간표 파일이 나왔을 때 쓰는 기능.
+// 수업 목록(요일/시간/장소/학생수 등)을 코드에 있는 최신 데이터로 통째로 교체하고,
+// 그 안에 적힌 이름들로 배정까지 자동으로 다시 채워줌. 선생님 로그인 계정은 그대로 유지됨.
+app.post('/api/admin/reload-schedule', auth, adminOnly, (req, res) => {
+  const newTeacherNames = db.resetClassesToSeed();
+  db.save();
+  res.json({ classCount: db.data.classes.length, newTeacherNames });
+});
+
+// 완전 초기화: 선생님 계정 전부(관리자 포함), 수업, 배정을 지우고 처음 상태로 되돌림.
+// 계정 모델이 바뀌었을 때(마이그레이션) 등 정말 필요할 때만 쓰는 기능.
+app.post('/api/admin/factory-reset', auth, adminOnly, (req, res) => {
+  db.factoryReset();
   res.json({ ok: true });
 });
 

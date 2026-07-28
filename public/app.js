@@ -41,7 +41,14 @@ document.getElementById('loginBtn').addEventListener('click', doLogin);
 document.getElementById('pinInput').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') doLogin();
 });
+document.getElementById('nameInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') doLogin();
+});
 
+// 로그인 방식:
+// 1) 먼저 "로그인"을 시도해요 (이름을 입력했으면 이름+비번 둘 다 확인, 안 입력했으면 비번만 확인)
+// 2) 이름을 입력했는데 로그인이 실패하면 -> "처음 가입(비밀번호 정하기)"을 시도해요
+//    (단, 총괄관리자가 미리 등록해둔 이름일 때만 가입이 성공해요)
 async function doLogin() {
   const name = document.getElementById('nameInput').value.trim();
   const pin = document.getElementById('pinInput').value.trim();
@@ -54,16 +61,28 @@ async function doLogin() {
   }
 
   try {
-    const result = name
-      ? await api('/api/signup', 'POST', { name, pin })
-      : await api('/api/login', 'POST', { pin });
-    state.token = result.token;
-    state.me = result.teacher;
-    localStorage.setItem('token', state.token);
-    enterApp();
-  } catch (e) {
-    errBox.textContent = e.message;
+    const result = await api('/api/login', 'POST', name ? { name, pin } : { pin });
+    finishLogin(result);
+    return;
+  } catch (loginErr) {
+    if (!name) {
+      errBox.textContent = loginErr.message;
+      return;
+    }
+    try {
+      const result = await api('/api/signup', 'POST', { name, pin });
+      finishLogin(result);
+    } catch (signupErr) {
+      errBox.textContent = signupErr.message;
+    }
   }
+}
+
+function finishLogin(result) {
+  state.token = result.token;
+  state.me = result.teacher;
+  localStorage.setItem('token', state.token);
+  enterApp();
 }
 
 document.getElementById('logoutBtn').addEventListener('click', () => {
@@ -354,17 +373,45 @@ async function renderManage() {
     const [classes, teachers] = await Promise.all([api('/api/classes'), api('/api/admin/teachers')]);
     allTeachersCache = teachers;
 
-    const importHTML = `
+    const scheduleUpdateHTML = `
       <div class="form-card">
         <h3>최신 시간표로 업데이트</h3>
         <p style="color:var(--muted);font-size:13px;margin:0 0 10px;">
           새 두 달치 시간표 파일이 나오면, 이 버튼을 눌러서 수업 목록(장소/시간/학생수)과 첨삭진 배정을 한 번에 최신 내용으로 바꿀 수 있어요.
-          이미 있는 선생님 이름은 기존 계정을 그대로 쓰고, 처음 나오는 이름은 임시 비밀번호로 새 계정을 만들어요.
-          <b>선생님들의 로그인 계정과 비밀번호는 그대로 유지돼요.</b> (계정 자체가 사라지진 않아요)
+          <b>선생님들의 로그인 계정과 비밀번호는 그대로 유지돼요.</b>
         </p>
         <button class="btn-primary" onclick="reloadSchedule()">최신 시간표로 업데이트</button>
       </div>
       <div id="importResultBox"></div>
+    `;
+
+    const teacherManageHTML = `
+      <div class="form-card">
+        <h3>첨삭진 관리 (${teachers.length}명)</h3>
+        <p style="color:var(--muted);font-size:13px;margin:0 0 10px;">
+          여기서 이름을 먼저 등록해야, 그 이름으로 처음 로그인할 때 본인이 비밀번호를 정해서 가입할 수 있어요.
+          등록되지 않은 이름으로는 가입이 안 돼요.
+        </p>
+        <div class="teacher-list">
+          ${teachers
+            .map(
+              (t) => `
+                <span class="teacher-chip ${!t.claimed ? 'pending' : ''}">
+                  ${escapeHTML(t.name)}
+                  ${t.role === 'admin' ? ' · 관리자' : ''}
+                  ${t.claimed ? ' · 가입완료' : ' · 가입 전'}
+                  <a href="#" onclick="toggleAdmin(event, ${t.id}, '${t.role === 'admin' ? 'teacher' : 'admin'}')" style="margin-left:6px;color:var(--primary);">${t.role === 'admin' ? '관리자 해제' : '관리자 지정'}</a>
+                  <a href="#" onclick="deleteTeacher(event, ${t.id}, '${escapeHTML(t.name)}')" style="margin-left:6px;color:var(--danger);">삭제</a>
+                </span>`
+            )
+            .join('')}
+        </div>
+        <label>새 선생님 이름 추가</label>
+        <div style="display:flex;gap:8px;">
+          <input type="text" id="newTeacherName" placeholder="예: 홍길동" style="flex:1;" />
+          <button class="btn-secondary" style="white-space:nowrap;" onclick="addTeacher()">추가</button>
+        </div>
+      </div>
     `;
 
     const formHTML = `
@@ -419,71 +466,20 @@ async function renderManage() {
       listHTML += `</div>`;
     });
 
-    const teacherListHTML = `
+    const dangerZoneHTML = `
       <div class="form-card">
-        <h3>선생님 목록 (${teachers.length}명)</h3>
-        <div class="teacher-list">
-          ${teachers
-            .map(
-              (t) =>
-                `<span class="teacher-chip ${t.pinIsTemporary ? 'pending' : ''}">
-                  ${escapeHTML(t.name)}
-                  ${t.role === 'admin' ? ' · 관리자' : ''}
-                  ${t.pinIsTemporary ? ` · 임시 비번 ${t.pin} (아직 로그인 전)` : ' · 가입완료'}
-                </span>`
-            )
-            .join('')}
-        </div>
+        <h3>전체 초기화</h3>
+        <p style="color:var(--muted);font-size:13px;margin:0 0 10px;">
+          모든 선생님 계정, 로그인, 수업, 배정을 전부 지우고 코드에 저장된 처음 상태로 되돌려요.
+          평소에는 쓸 일이 거의 없고, 계정 방식이 크게 바뀌었을 때 한 번 정리하는 용도예요.
+        </p>
+        <button class="btn-danger" onclick="factoryReset()">전체 초기화</button>
       </div>
     `;
 
-    panel.innerHTML = importHTML + teacherListHTML + formHTML + listHTML;
+    panel.innerHTML = scheduleUpdateHTML + teacherManageHTML + formHTML + listHTML + dangerZoneHTML;
   } catch (e) {
     panel.innerHTML = `<p class="empty-msg">${escapeHTML(e.message)}</p>`;
-  }
-}
-
-async function reloadSchedule() {
-  const ok = confirm('현재 등록된 모든 수업이 코드에 저장된 최신 시간표로 교체돼요. (선생님 로그인 계정은 유지됩니다) 계속할까요?');
-  if (!ok) return;
-  const box = document.getElementById('importResultBox');
-  box.innerHTML = '<p class="empty-msg">업데이트 중...</p>';
-  try {
-    const data = await api('/api/admin/reload-schedule', 'POST');
-    const results = data.results;
-    const newAccounts = [];
-    results.forEach((r) => {
-      r.teachers.forEach((t) => {
-        if (t.isNewAccount || t.pin) newAccounts.push(t);
-      });
-    });
-
-    let resultHTML;
-    if (!newAccounts.length) {
-      resultHTML = '<p class="empty-msg">반영할 새 계정이 없어요. 이미 다 반영되어 있어요.</p>';
-    } else {
-      // 이름 기준 중복 제거해서 보여주기
-      const uniqueMap = {};
-      newAccounts.forEach((t) => (uniqueMap[t.name] = t));
-      const rows = Object.values(uniqueMap)
-        .map((t) => `<div style="padding:6px 0;border-bottom:1px solid var(--border);">${escapeHTML(t.name)} — 임시 비밀번호 <b>${t.pin}</b></div>`)
-        .join('');
-      resultHTML = `
-        <div class="form-card">
-          <h3>새로 만들어진(또는 아직 미로그인) 계정 목록</h3>
-          <p style="color:var(--muted);font-size:13px;">이 임시 비밀번호를 각 선생님께 카톡으로 전달해주세요. 로그인 후 "내 정보"에서 원하는 번호로 바꾸실 수 있어요.</p>
-          ${rows}
-        </div>
-      `;
-    }
-
-    showToast('최신 시간표로 업데이트했어요.');
-    // renderManage()가 화면 전체를 다시 그리므로, 그 후에 결과 박스를 다시 채워줌
-    await renderManage();
-    const freshBox = document.getElementById('importResultBox');
-    if (freshBox) freshBox.innerHTML = resultHTML;
-  } catch (e) {
-    box.innerHTML = `<p class="empty-msg">${escapeHTML(e.message)}</p>`;
   }
 }
 
@@ -507,6 +503,11 @@ function manageRowHTML(cls) {
     <div class="admin-class-row">
       <div class="time">${cls.weekday}요일 ${cls.timeStart}-${cls.timeEnd}</div>
       <div class="place">${escapeHTML(cls.location)} ${escapeHTML(cls.room || '')} · ${escapeHTML(cls.className)} · 학생 ${cls.studentCount}명 · 첨삭진 ${cls.approvedCount}명 배정됨</div>
+      <div class="quick-edit">
+        <label style="margin:0;">학생 수 수정</label>
+        <input type="number" id="count_${cls.id}" value="${cls.studentCount}" />
+        <button class="btn-secondary btn-small" onclick="updateStudentCount(${cls.id})">저장</button>
+      </div>
       <div class="teacher-list">${assignedList || '<span style="color:#adb5bd;font-size:12px;">배정 없음</span>'}</div>
       <div class="actions">
         <select id="assign_sel_${cls.id}" style="max-width:140px;">
@@ -518,10 +519,39 @@ function manageRowHTML(cls) {
         </label>
         <button class="btn-secondary btn-small" onclick="assignTeacher(${cls.id})">배정 추가</button>
         <button class="btn-danger btn-small" onclick="deleteClass(${cls.id})">수업 삭제</button>
-        <button class="btn-secondary btn-small" onclick="editClass(${cls.id})">수정</button>
+        <button class="btn-secondary btn-small" onclick="editClass(${cls.id})">전체 수정</button>
       </div>
     </div>
   `;
+}
+
+async function updateStudentCount(classId) {
+  const input = document.getElementById(`count_${classId}`);
+  const newCount = Number(input.value);
+  if (!newCount || newCount < 1) {
+    showToast('올바른 학생 수를 입력해주세요.');
+    return;
+  }
+  const classes = await api('/api/classes');
+  const cls = classes.find((c) => c.id === classId);
+  if (!cls) return;
+  try {
+    await api(`/api/admin/classes/${classId}`, 'PUT', {
+      weekday: cls.weekday,
+      timeStart: cls.timeStart,
+      timeEnd: cls.timeEnd,
+      location: cls.location,
+      room: cls.room,
+      className: cls.className,
+      studentCount: newCount,
+      startInfo: cls.startInfo,
+      notes: cls.notes,
+    });
+    showToast('학생 수를 수정했어요.');
+    renderManage();
+  } catch (e) {
+    showToast(e.message);
+  }
 }
 
 async function createClass() {
@@ -603,6 +633,84 @@ async function removeAssign(ev, classId, teacherId) {
     await api(`/api/admin/classes/${classId}/teachers/${teacherId}`, 'DELETE');
     showToast('배정을 해제했어요.');
     renderManage();
+  } catch (e) {
+    showToast(e.message);
+  }
+}
+
+// ---------- 관리자: 첨삭진(선생님) 추가/삭제/권한 ----------
+async function addTeacher() {
+  const input = document.getElementById('newTeacherName');
+  const name = input.value.trim();
+  if (!name) {
+    showToast('이름을 입력해주세요.');
+    return;
+  }
+  try {
+    await api('/api/admin/teachers', 'POST', { name });
+    showToast(`${name}님을 등록했어요. 이제 이 이름으로 가입할 수 있어요.`);
+    input.value = '';
+    renderManage();
+  } catch (e) {
+    showToast(e.message);
+  }
+}
+
+async function deleteTeacher(ev, id, name) {
+  ev.preventDefault();
+  if (!confirm(`${name} 선생님을 정말 삭제할까요? 배정된 수업도 함께 정리돼요.`)) return;
+  try {
+    await api(`/api/admin/teachers/${id}`, 'DELETE');
+    showToast('삭제했어요.');
+    renderManage();
+  } catch (e) {
+    showToast(e.message);
+  }
+}
+
+async function toggleAdmin(ev, id, newRole) {
+  ev.preventDefault();
+  const msg = newRole === 'admin' ? '관리자 권한을 부여할까요?' : '관리자 권한을 해제할까요?';
+  if (!confirm(msg)) return;
+  try {
+    await api(`/api/admin/teachers/${id}/role`, 'POST', { role: newRole });
+    showToast('변경했어요.');
+    renderManage();
+  } catch (e) {
+    showToast(e.message);
+  }
+}
+
+async function reloadSchedule() {
+  const ok = confirm('현재 등록된 모든 수업이 코드에 저장된 최신 시간표로 교체돼요. (선생님 로그인 계정은 유지됩니다) 계속할까요?');
+  if (!ok) return;
+  const box = document.getElementById('importResultBox');
+  box.innerHTML = '<p class="empty-msg">업데이트 중...</p>';
+  try {
+    const data = await api('/api/admin/reload-schedule', 'POST');
+    const resultHTML = data.newTeacherNames.length
+      ? `<div class="form-card"><h3>새로 등록된 선생님</h3><p style="color:var(--muted);font-size:13px;">${data.newTeacherNames.map(escapeHTML).join(', ')} — 아직 가입 전이에요. 본인 이름+원하는 비밀번호로 처음 로그인하면 가입돼요.</p></div>`
+      : '<p class="empty-msg">새로 추가된 선생님은 없어요.</p>';
+
+    showToast('최신 시간표로 업데이트했어요.');
+    await renderManage();
+    const freshBox = document.getElementById('importResultBox');
+    if (freshBox) freshBox.innerHTML = resultHTML;
+  } catch (e) {
+    box.innerHTML = `<p class="empty-msg">${escapeHTML(e.message)}</p>`;
+  }
+}
+
+async function factoryReset() {
+  const ok = confirm('정말로 전체 초기화할까요? 모든 선생님 계정과 배정이 사라지고 처음 상태로 돌아가요. 되돌릴 수 없어요.');
+  if (!ok) return;
+  try {
+    await api('/api/admin/factory-reset', 'POST');
+    showToast('초기화했어요. 다시 로그인해주세요.');
+    localStorage.removeItem('token');
+    state = { token: null, me: null, activeTab: 'all' };
+    mainView.classList.add('hidden');
+    loginView.classList.remove('hidden');
   } catch (e) {
     showToast(e.message);
   }

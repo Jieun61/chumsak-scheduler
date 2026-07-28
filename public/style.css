@@ -38,7 +38,7 @@ h1, h2, h3 { margin: 0 0 8px; }
   box-shadow: 0 2px 12px rgba(0,0,0,0.06);
 }
 .login-box h1 { font-size: 22px; text-align: center; margin-bottom: 4px; }
-.login-box p.sub { text-align: center; color: var(--muted); margin-bottom: 20px; font-size: 14px; }
+.login-box p.sub { text-align: center; color: var(--muted); margin-bottom: 20px; font-size: 13px; line-height: 1.6; }
 
 label { display: block; font-size: 13px; color: var(--muted); margin: 12px 0 4px; }
 
@@ -133,11 +133,6 @@ header.topbar .who b { color: var(--text); }
 
 .class-actions { margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap; }
 
-.existing-note {
-  margin-top: 8px; font-size: 12px; color: var(--muted);
-  background: #f8f9fa; padding: 6px 10px; border-radius: 8px;
-}
-
 /* ---- 승인 대기 ---- */
 .req-card {
   background: var(--card); border-radius: 14px; padding: 14px 16px; margin-bottom: 10px;
@@ -152,7 +147,9 @@ header.topbar .who b { color: var(--text); }
   background: var(--card); border-radius: 14px; padding: 14px 16px; margin-bottom: 10px;
 }
 .admin-class-row .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.admin-class-row .actions { margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap; }
+.admin-class-row .actions { margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.quick-edit { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+.quick-edit input[type="number"] { width: 80px; padding: 8px 10px; }
 
 .form-card {
   background: var(--card); border-radius: 14px; padding: 16px; margin-bottom: 16px;
